@@ -27,6 +27,14 @@ const MAX_PAGE_SIZE = 100;
 
 const DEFAULT_REQUEST_TIMEOUT = 30000;
 const DEFAULT_UPLOAD_CONCURRENCY = 3;
+
+const assertOnConflict = (onConflict, operation) => {
+  if (onConflict === undefined || onConflict === "keepBoth" || onConflict === "replace") return;
+  throw new VaultError(
+    `[Vault SDK] '${operation}': onConflict must be "keepBoth" or "replace".`,
+    { code: "INVALID_PARAMETER", operation }
+  );
+};
 const MAX_UPLOAD_CONCURRENCY = 10;
 
 /** Slowest upload we still wait for, used to derive a per-file timeout. */
@@ -1084,13 +1092,19 @@ class Vault extends EventEmitter {
     return Math.min(Math.max(MIN_UPLOAD_TIMEOUT, scaled), MAX_UPLOAD_TIMEOUT);
   }
 
-  async uploadFile(file, vaultId, parentId = null) {
+  /**
+   * @param {Object} [options]
+   * @param {"keepBoth"|"replace"} [options.onConflict] - When the folder already has a file with
+   *   this name: "keepBoth" (default) saves it as "name (1).ext", "replace" overwrites the existing file.
+   */
+  async uploadFile(file, vaultId, parentId = null, { onConflict } = {}) {
     validator.validate(
       {
         vaultId: { value: vaultId, type: "string" },
       },
       "uploadFile"
     );
+    assertOnConflict(onConflict, "uploadFile");
 
     // Read the file and derive everything the upload needs from it.
     const { buffer, name, type } = await resolveFile(file, "uploadFile", {
@@ -1219,6 +1233,7 @@ class Vault extends EventEmitter {
           fileSize,
           contentHash,
           folderId: parentId,
+          onConflict,
         },
         { operation: "uploadFile" }
       );
@@ -1251,7 +1266,7 @@ class Vault extends EventEmitter {
    *   "your-vault-id"
    * );
    */
-  async uploadFiles(files, vaultId, parentId = null) {
+  async uploadFiles(files, vaultId, parentId = null, { onConflict } = {}) {
     validator.validate(
       {
         files: {
@@ -1264,6 +1279,7 @@ class Vault extends EventEmitter {
       },
       "uploadFiles"
     );
+    assertOnConflict(onConflict, "uploadFiles");
 
     const results = await runWithConcurrency(
       files,
@@ -1275,7 +1291,7 @@ class Vault extends EventEmitter {
           ) || `file[${index}]`;
 
         try {
-          const result = await this.uploadFile(file, vaultId, parentId);
+          const result = await this.uploadFile(file, vaultId, parentId, { onConflict });
           return { ...result, status: "success", fileName: label };
         } catch (error) {
           return {

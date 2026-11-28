@@ -43,7 +43,7 @@ These optional settings control uploads:
 
 ### File Upload
 
-#### `uploadFile(file, vaultId, parentId?)`
+#### `uploadFile(file, vaultId, parentId?, options?)`
 
 Upload a file to the vault. Hand over the file and nothing else — the SDK reads the bytes, sanitizes the name, resolves the MIME type, hashes the content, gets a presigned storage URL, uploads, and registers the file, all in this one call.
 
@@ -72,9 +72,22 @@ const inFolder = await vault.uploadFile(
 
 The call throws a `VaultError` if the file can't be read, is empty, exceeds the 10 GB limit, or if any upload step fails — the `code` tells you which step (`FILE_READ_FAILED`, `INVALID_PARAMETER`, `FILE_TOO_LARGE`, `PATH_NOT_ALLOWED`, `PRESIGN_FAILED`, `UPLOAD_URL_REJECTED`, `STORAGE_UPLOAD_FAILED`, `REGISTER_FAILED`).
 
+**When the name is already taken.** Pass `{ onConflict }` as the last argument to say what happens if the folder already has a file with that name (names are compared ignoring case):
+
+| `onConflict` | What happens |
+| --- | --- |
+| `"keepBoth"` (default) | The new file is saved next to the old one as `name (1).ext` (then `(2)`, …). The result's `name` is the name it got. |
+| `"replace"` | The existing file is overwritten with the new content (`status: "updated"`, same `id`). |
+
+```javascript
+await vault.uploadFile("./report.pdf", "your-vault-id", null, { onConflict: "replace" });
+```
+
+Uploading the exact same bytes again under the same name never makes a copy: the result has `status: "unchanged"`. `uploadFiles` takes the same option and applies it to every file.
+
 `PATH_NOT_ALLOWED` means the path resolved outside `VAULT_UPLOAD_ROOT`; `UPLOAD_URL_REJECTED` means the server handed back an upload URL that is not HTTPS or not on an allowed storage host, so nothing was sent.
 
-#### `uploadFiles(files, vaultId, parentId?)`
+#### `uploadFiles(files, vaultId, parentId?, options?)`
 
 Upload multiple files, a few at a time (`VAULT_UPLOAD_CONCURRENCY`, 3 by default). Each file is handled independently — one failure won't block the others. Every entry accepts the same forms as `uploadFile()`.
 
